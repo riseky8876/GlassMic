@@ -98,3 +98,17 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 30
+
+  native-regression:
+    # pcm_regression.cpp 直接编译 glass_aaudio.cpp（替换掉 Android 头文件），需要 MSVC。
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - name: 检出本次提交
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 编译并运行 native PCM 回归
+        shell: pwsh
+        run: ./tests/native/run.ps1
