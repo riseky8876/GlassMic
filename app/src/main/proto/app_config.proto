@@ -1,0 +1,233 @@
+syntax = "proto3";
+
+package io.mo.glassmic.proto;
+
+option java_package = "io.mo.glassmic.proto";
+option java_multiple_files = true;
+
+message AppConfig {
+  int32 version = 1;
+
+  // 持久化字段——但启动时强制 BootGate 校验，重启后默认无效
+  bool global_switch = 2;
+
+  ScopeMode scope_mode = 3;
+  PlaybackPolicy playback_policy = 4;
+  FloatingWindow floating_window = 5;
+  Appearance appearance = 6;
+
+  repeated string whitelist = 7;
+  repeated string blacklist = 8;
+
+  Logging logging = 9;
+  Experimental experimental = 10;
+
+  bool onboarding_completed = 11;
+  bool debug_panel_unlocked = 12;
+
+  // 当前选中的音源（仅记录元数据 id；播放进度走运行态）
+  string current_group_id = 13;
+  string current_audio_id = 14;
+
+  // App 选择页是否显示系统应用
+  bool show_system_apps = 15;
+
+  // 文字转语音（TTS → 虚拟麦克风）配置
+  TtsConfig tts = 16;
+
+  // 物理按键快捷操作
+  Shortcuts shortcuts = 17;
+
+  // 实时耳返 / 音频监听配置
+  AudioMonitor audio_monitor = 18;
+
+  // Global output filter, shared by imported audio and TTS. Disabled for existing installations.
+  AudioBand audio_band = 19;
+
+  // Opt-in backend. Zero preserves existing LSPosed installations.
+  InjectionBackend injection_backend = 20;
+  // Independent selection, so LSPosed scope sync cannot overwrite the root target.
+  // Legacy single target; read as part of audio_policy_packages and cleared on the next edit.
+  string audio_policy_package = 21;
+  // AudioPolicy targets (one UID rule each, OR-ed inside a single injection mix).
+  repeated string audio_policy_packages = 22;
+  // Target every eligible third-party app that requests RECORD_AUDIO; ignores audio_policy_packages.
+  bool audio_policy_all_apps = 23;
+
+  // 注入音量倍率（导入音频与 TTS 共用）：0.0 - 3.0，未设置视为 1.0。
+  // 用 optional 区分「未设置」与「调到 0 静音」。
+  optional float output_gain = 24;
+}
+
+enum InjectionBackend {
+  LSPOSED = 0;
+  AUDIO_POLICY = 1;
+}
+
+message AudioBand {
+  bool enabled = 1;
+  int32 low_hz = 2;   // 20..19999 Hz; zero means 100 Hz
+  int32 high_hz = 3;  // low_hz < high_hz <= 20000; zero means 8000 Hz
+}
+
+// 实时耳返 / 本地监听播放：在虚拟麦克风推流时，同步通过扬声器/耳机输出声音
+message AudioMonitor {
+  bool enabled = 1;      // 是否开启实时监听/耳返
+  float volume = 2;      // 监听音量 0.0 - 1.0，0 视为 1.0
+}
+
+// 快捷操作：不碰屏幕就能控制虚拟麦克风的播放
+message Shortcuts {
+  // 悬浮窗开启时，双击音量上键=播放、双击音量下键=暂停。
+  // 需要 LSPosed 作用域勾选「系统框架」——按键事件只在 system_server 里拿得到。
+  bool volume_keys_enabled = 1;
+}
+
+// TTS 配置：系统 TTS 参数 + 预留的 AI TTS 接口
+message TtsConfig {
+  // 系统 TTS 参数
+  float speech_rate = 1;   // 语速，0 视为 1.0
+  float pitch = 2;         // 音调，0 视为 1.0
+  string voice = 3;        // 系统语音 / locale（如 zh-CN），空则用引擎默认
+
+  // AI TTS（在线合成）——暂时隐藏，仅预留接口与配置
+  TtsAiConfig ai = 4;
+
+  // 悬浮窗 TTS 面板：生成后显示可拖动的播放进度条
+  bool progress_bar_enabled = 5;
+
+  // 延时播放：点「播放」后等待多少毫秒再真正出声，0 表示立即播放
+  int32 delay_ms = 6;
+}
+
+// AI TTS 接入配置。兼容 OpenAI / Gemini 接口协议，支持自定义 url 与模型。
+message TtsAiConfig {
+  bool enabled = 1;        // 是否优先走 AI TTS（关闭则回退系统 TTS）
+  string endpoint = 2;     // 自定义接口地址（留空按 provider 用官方默认）
+  string api_key = 3;      // 鉴权 key
+  string model = 4;        // 自定义模型名（留空按 provider 用默认）
+  string voice = 5;        // 音色名
+  string format = 6;       // 期望返回音频格式（OpenAI 用）：wav / pcm / mp3…
+  int32 sample_rate = 7;   // 若已知返回采样率（Hz），0 表示未知
+  TtsProvider provider = 8; // 接口协议
+
+  // MiMo 专用：
+  string style_prompt = 9;       // user 消息内容：preset 的风格指令 / voicedesign 的音色描述
+  string clone_sample_path = 10; // voiceclone 参考音频样本（filesDir 下相对路径）
+  optional bool mimo_optimize_text_preview = 11; // voicedesign 模式下是否优化文本预预览 (默认 true)
+
+  // Fish Audio 专用：合成前用 LLM（OpenAI 兼容 /chat/completions）自动插入 Fish 情绪/音效标签
+  bool fish_auto_tag = 12;        // 是否开启自动标签
+  string llm_endpoint = 13;       // LLM 接口地址（留空默认 DeepSeek https://api.deepseek.com/v1）
+  string llm_api_key = 14;        // LLM 鉴权 key
+  string llm_model = 15;          // LLM 模型名（留空默认 deepseek-chat）
+  bool fish_humanize = 16;        // 自动标签时是否同时把措辞改写得更口语化（关闭则一字不改）
+  string fish_voices = 17;        // 音色预设：逗号分隔的「名称:声音ID」，供悬浮窗快速切换（默认空）
+}
+
+enum TtsProvider {
+  OPENAI = 0;      // OpenAI /audio/speech 协议（及兼容网关）
+  GEMINI = 2;      // Google Gemini generateContent（AUDIO 模态）
+  MIMO = 3;        // 小米 MiMo：/chat/completions + audio 参数，音频在 message 里 base64
+  FISH = 4;        // Fish Audio：POST /v1/tts（model 头选模型，reference_id 选音色）
+  reserved 1;      // 曾用于 ANTHROPIC——官方无 TTS 接口，已移除
+  reserved "ANTHROPIC";
+}
+
+enum ScopeMode {
+  GLOBAL = 0;
+  WHITELIST = 1;
+  BLACKLIST = 2;
+}
+
+enum PlaybackPolicy {
+  SILENCE = 0;
+  LOOP = 1;
+  REAL_MIC = 2;
+}
+
+message FloatingWindow {
+  bool enabled = 1;
+  FloatingMode default_mode = 2;
+  float opacity = 3;
+  FloatingSize size = 4;
+  // 自定义悬浮球图标相对路径（filesDir/floating/ 下），空则用默认图标
+  string custom_icon_path = 5;
+  bool waveform_enabled = 6;   // 实时波形悬浮窗开关
+  float waveform_opacity = 7;  // 0.0 - 1.0，波形悬浮窗透明度，0 视为默认
+  // 展开面板的自定义尺寸（dp），拖动面板右边缘 / 下边缘 / 右下角调整；0 表示默认（宽 340、高自适应）
+  int32 panel_width_dp = 8;
+  int32 panel_height_dp = 9;
+}
+
+enum FloatingMode {
+  PILL = 0;
+  PANEL = 1;
+}
+
+enum FloatingSize {
+  SMALL = 0;
+  STANDARD = 1;
+  LARGE = 2;
+}
+
+message Appearance {
+  ThemeMode theme = 1;
+  bool glass_effect = 2;
+  bool reduce_motion = 3;
+
+  AppLanguage language = 4;
+  // false 时启动逻辑会按系统语言自动写入 language 并置为 true，此后不再自动改写。
+  bool language_resolved = 5;
+
+  // 页面背景：默认光斑 / 自选图片 / 跟随手机壁纸
+  BackgroundMode background_mode = 6;
+  // 自选图片的相对路径（filesDir 下，如 background/custom_xxx.jpg）
+  string background_image_path = 7;
+  // 卡片磨砂层模糊程度 0..1（未设置时按 0.5），背景本身不模糊
+  optional float background_blur = 8;
+  // 卡片磨砂层遮罩强度 0..1（未设置时按 0.35），保证卡片文字可读
+  optional float background_dim = 9;
+}
+
+enum BackgroundMode {
+  BACKGROUND_DEFAULT = 0;
+  BACKGROUND_IMAGE = 1;
+  BACKGROUND_WALLPAPER = 2;
+}
+
+enum ThemeMode {
+  FOLLOW_SYSTEM = 0;
+  LIGHT = 1;
+  DARK = 2;
+}
+
+enum AppLanguage {
+  SYSTEM = 0;
+  ZH = 1;
+  EN = 2;
+}
+
+message Logging {
+  bool enabled = 1;
+  LogLevel level = 2;
+}
+
+enum LogLevel {
+  OFF = 0;
+  BASIC = 1;
+  VERBOSE = 2;
+  DEBUG = 3;
+}
+
+message Experimental {
+  bool unlocked = 1;
+  bool stress_test = 2;
+  bool high_gain = 3;
+  bool noise_sim = 4;
+  bool limiter_enabled = 5;  // 默认 true，保护开关
+  bool reverb_enabled = 6;
+  float reverb_amount = 7;   // 0.0 - 1.0，混响强度
+  bool speed_enabled = 8;
+  float speed_factor = 9;    // 0.5 - 2.0，变速倍率（变速变调），0 视为 1.0
+}
