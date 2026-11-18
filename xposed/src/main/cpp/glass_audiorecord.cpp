@@ -113,27 +113,33 @@ static ssize_t my_read(void* thiz, void* buffer, size_t size, bool blocking) {
 
 static std::mutex g_hook_mutex;
 
+// libaudioclient 是 AudioRecord 的实现所在；个别 ROM 会把符号重导出到 libmedia，
+// 第一处失败时再试一次，避免不同版本差异导致整条回退路径装不上。
+static const char* kAudioRecordLibs[] = {"libaudioclient.so", "libmedia.so"};
+
 bool install_audiorecord_hook() {
     std::lock_guard<std::mutex> lock(g_hook_mutex);
     if (g_read_stub) return true;
 
-    g_read_stub = shadowhook_hook_sym_name(
-        "libaudioclient.so",
-        "_ZN7android11AudioRecord4readEPvmb",
-        reinterpret_cast<void*>(my_read),
-        reinterpret_cast<void**>(&g_orig_read)
-    );
-    if (!g_read_stub) {
+    for (const char* lib : kAudioRecordLibs) {
+        g_read_stub = shadowhook_hook_sym_name(
+            lib,
+            "_ZN7android11AudioRecord4readEPvmb",
+            reinterpret_cast<void*>(my_read),
+            reinterpret_cast<void**>(&g_orig_read)
+        );
+        if (g_read_stub) {
+            LOGI("AudioRecord::read hook installed via %s", lib);
+            g_installed.store(true);
+            return true;
+        }
         int err = shadowhook_get_errno();
         const char* msg = shadowhook_to_errmsg(err);
-        LOGW("hook AudioRecord::read failed: err=%d %s", err, msg ? msg : "?");
-        g_installed.store(false);
-        return false;
+        LOGW("hook AudioRecord::read in %s failed: err=%d %s", lib, err, msg ? msg : "?");
     }
 
-    g_installed.store(true);
-    LOGI("AudioRecord::read hook installed");
-    return true;
+    g_installed.store(false);
+    return false;
 }
 
 bool audiorecord_hook_installed() {
