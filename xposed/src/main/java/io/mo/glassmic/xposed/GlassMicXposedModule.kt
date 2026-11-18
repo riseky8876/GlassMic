@@ -41,11 +41,18 @@ class GlassMicXposedModule : XposedModule() {
         if (!param.isSystemServer) {
             val processName = param.processName ?: ""
             val basePkg = processName.substringBefore(':')
+            if (basePkg.isNotBlank()) {
+                // 落盘自证：只要这个文件出现，就说明模块确实被注入到了该进程。
+                runCatching { ProcessProbe.start(processName) }
+                    .onFailure { log(Log.WARN, TAG, "probe start failed: ${it.message}") }
+            }
             if (basePkg.isNotBlank() && !XposedHookGate.shouldSkipPackage(basePkg)) {
                 runCatching {
                     val nativeOk = NativeAAudioHook.installEarly(processName)
+                    ProcessProbe.set("early_native_ok", nativeOk)
                     log(Log.INFO, TAG, "early native hooks in $processName ok=$nativeOk")
                 }.onFailure {
+                    ProcessProbe.set("early_native_error", "${it.javaClass.simpleName}:${it.message}")
                     log(Log.WARN, TAG, "early native hooks failed in $processName: ${it.message}", it)
                 }
             }
@@ -110,7 +117,10 @@ class GlassMicXposedModule : XposedModule() {
                 val appCtx = chain.getArg(0) as? Context ?: return@intercept result
 
                 val pkg = runCatching { appCtx.packageName ?: "" }.getOrDefault("")
+                if (pkg.isBlank()) return@intercept result
+                ProcessProbe.set("attach_package", pkg)
                 if (XposedHookGate.shouldSkipPackage(pkg)) {
+                    ProcessProbe.set("skipped", "protected_process")
                     return@intercept result
                 }
 

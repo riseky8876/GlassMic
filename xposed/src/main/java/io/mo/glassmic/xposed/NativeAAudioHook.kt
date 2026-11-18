@@ -89,6 +89,8 @@ object NativeAAudioHook {
         val openslOk = mask and 2 != 0
         val audioRecordOk = mask and 4 != 0
         val detail = "aaudio=$aaudioOk opensl=$openslOk audiorecord=$audioRecordOk"
+        ProcessProbe.set("native_mask", mask)
+        ProcessProbe.set("native_detail", detail)
         if (mask and 7 == 0) {
             android.util.Log.e(TAG, "no native hook installed in $callerPackage")
             XBridge.reportDiagnosticEvent(
@@ -130,15 +132,23 @@ object NativeAAudioHook {
                         .build()
                 )
                 true
-            }.onFailure { android.util.Log.e(TAG, "ShadowHook.init failed: ${it.message}", it) }
+            }.onFailure {
+                ProcessProbe.set("shadowhook_error", "${it.javaClass.simpleName}:${it.message}")
+                android.util.Log.e(TAG, "ShadowHook.init failed: ${it.message}", it)
+            }
                 .getOrDefault(false)
+            ProcessProbe.set("bootstrap_attempts", bootstrapAttempts)
             if (!initOk) return false
 
             // 2. 加载我们自己的 native lib
             val libOk = runCatching { System.loadLibrary("glassmic_native") }
-                .onFailure { android.util.Log.e(TAG, "loadLibrary glassmic_native failed: ${it.message}", it) }
+                .onFailure {
+                    ProcessProbe.set("loadlib_error", "${it.javaClass.simpleName}:${it.message}")
+                    android.util.Log.e(TAG, "loadLibrary glassmic_native failed: ${it.message}", it)
+                }
                 .isSuccess
             if (!libOk) return false
+            ProcessProbe.set("loadlib_ok", "1")
 
             bootstrapDone = true
             return true
@@ -201,13 +211,22 @@ object NativeAAudioHook {
                     }
                     val pathCode = stats?.getOrNull(7)?.toInt() ?: 0
                     val pathName = pathName(pathCode)
+                    ProcessProbe.set("decision", src.name)
+                    ProcessProbe.set("provider", if (XBridge.isProviderReachable()) "reached" else "unreachable")
+                    ProcessProbe.set("capture_reads", captureReads)
+                    ProcessProbe.set("capture_path", pathName)
+                    ProcessProbe.set("uptime_s", now / 1000L)
 
-                    if (hookMask and 7 != 7 && hookRetries < 120 && now >= nextHookRetryAt) {
+                    // 目标 App 的原生音频库可能开播后很久才随「进入语音」加载（Roblox 的 FMOD 就是如此）：
+                    // 前 60s 每 500ms 补装，之后退到 3s 一次且永不放弃，否则晚加载会让整场录音都用真实麦。
+                    if (hookMask and 7 != 7 && now >= nextHookRetryAt) {
                         hookRetries++
-                        nextHookRetryAt = now + 500L
+                        nextHookRetryAt = now + if (hookRetries < 120) 500L else 3_000L
                         val retried = runCatching { nativeInstall() }.getOrDefault(hookMask)
+                        ProcessProbe.set("native_retry_count", hookRetries)
                         if (retried != hookMask) {
                             hookMask = retried
+                            ProcessProbe.set("native_mask", retried)
                             XBridge.reportDiagnosticEvent(
                                 ctx,
                                 callerPackage,
@@ -224,6 +243,14 @@ object NativeAAudioHook {
                     if (++probeTick >= 8) {
                         probeTick = 0
                         val probe = runCatching { nativeProbe() }.getOrNull()
+                        if (probe != null && probe.size >= 6) {
+                            ProcessProbe.set("aaudio_hooks", probe[1])
+                            ProcessProbe.set("aaudio_input_streams", probe[2])
+                            ProcessProbe.set("opensl_hooks", probe[3])
+                            ProcessProbe.set("opensl_recorders", probe[4])
+                            ProcessProbe.set("audiorecord_hook", probe[5])
+                            ProcessProbe.set("preload_mask", probe[0])
+                        }
                         if (probe != null && probe.size >= 6 &&
                             (lastProbe == null || !probe.contentEquals(lastProbe))
                         ) {

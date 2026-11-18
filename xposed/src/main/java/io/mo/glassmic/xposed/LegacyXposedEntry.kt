@@ -32,13 +32,16 @@ class LegacyXposedEntry : IXposedHookZygoteInit, IXposedHookLoadPackage {
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
         val pkg = lpparam.packageName
+        runCatching { ProcessProbe.start((lpparam.processName ?: pkg).ifBlank { pkg }) }
         if (!XposedHookGate.shouldSkipPackage(pkg)) {
             // handleLoadPackage 早于 Application.attach：先装 native hook，避免目标 App
             // 在 attach 之后加载原生音频库时错过 hook 时机。
             runCatching {
                 val nativeOk = NativeAAudioHook.installEarly(pkg)
+                ProcessProbe.set("early_native_ok", nativeOk)
                 XposedBridge.log("GlassMic-Legacy: early native hooks in $pkg ok=$nativeOk")
             }.onFailure {
+                ProcessProbe.set("early_native_error", "${it.javaClass.simpleName}:${it.message}")
                 XposedBridge.log("GlassMic-Legacy: early native hooks in $pkg failed: ${it.message}")
             }
         }

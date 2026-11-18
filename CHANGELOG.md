@@ -1,5 +1,16 @@
 # 更新日志
 
+## 1.5.3（versionCode 35）— 2026-11-18
+
+### 诊断：注入进程自证探针
+
+- 注入进程现在会自己把状态写到 `/sdcard/Android/media/<包名>/glassmic_probe.txt`：进程名/pid、native hook mask、ShadowHook 与 loadLibrary 的失败原因、AAudio/OpenSL/`AudioRecord` 探测计数、Provider 是否可达、最终决策。文件存在即代表模块注入成功，不再依赖 ContentProvider 回传（包可见性被挡时那条链路是断的）。
+- 可在不抓 logcat 的前提下区分三种情况：没被注入（无文件）、注入但原生 hook 没装上（mask=0 且有错误原因）、注入但决策为真实麦克风（provider=failure 或 decision=REAL_MIC）。
+
+### 修复：晚加载的原生库错过 hook 窗口
+
+- 补装重试不再在 60 秒后停止：前 60 秒每 500ms 一次，之后每 3 秒一次并持续整个进程生命周期。Roblox 的 FMOD 往往在用户进入语音后才加载音频库，旧的重试窗口会让整场录音都退回真实麦克风。
+
 ## 1.5.2（versionCode 34）— 2026-11-18
 
 ### 修复：Roblox 等"启动后才加载原生库"的应用完全不拦截

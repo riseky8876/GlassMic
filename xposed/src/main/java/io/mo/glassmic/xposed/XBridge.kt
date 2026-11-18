@@ -44,6 +44,9 @@ object XBridge {
 
     @Volatile var currentPackage: String = ""
 
+    /** 注入进程自证探针用：Provider 当前是否可达（包可见性被挡时会是 false）。 */
+    fun isProviderReachable(): Boolean = lastReachable
+
     /** 注入入口设置：101 = libxposed API 101，82 = legacy。仅用于诊断状态展示。 */
     @Volatile var apiVersion: Int = 101
 
@@ -159,6 +162,7 @@ object XBridge {
 
     /** Keep evidence locally: trying to report a failed Provider through itself would recurse. */
     fun reportProviderFailure(callerPackage: String, operation: String, reason: String) {
+        ProcessProbe.set("provider_failure", "$operation:$reason")
         val now = SystemClock.uptimeMillis()
         val shouldLog = synchronized(providerFailures) {
             val old = providerFailures[operation]
