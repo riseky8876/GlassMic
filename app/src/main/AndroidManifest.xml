@@ -125,16 +125,25 @@
         </receiver>
 
         <!-- ============ 运行态 / PCM Provider ============ -->
+        <!-- android:forceQueryable：Android 11+ 的包可见性会按调用方过滤 Provider，像 Roblox 这种
+             没有 QUERY_ALL_PACKAGES / <queries> 的 App 只能拿到 NULL_CURSOR，于是模块静默退回
+             真实麦克风。该属性让系统把本包标记为 force-queryable（AppsFilterBase 直接返回不过滤），
+             目标即可在任意 ROM 上访问 RuntimeProvider/PcmStreamProvider，无需 system_server 的
+             可见性 Hook，也不依赖 LSPosed 是否把 System Framework 勾进作用域。
+             安全性：对外可见的只有这两个 Provider，具体返回什么仍由 EffectiveSourceResolver 按
+             白名单判定，未授权调用方一律得到 REAL_MIC。 -->
         <provider
             android:name=".provider.RuntimeProvider"
             android:authorities="io.mo.glassmic.provider.runtime"
             android:exported="true"
+            android:forceQueryable="true"
             android:grantUriPermissions="true" />
 
         <provider
             android:name=".provider.PcmStreamProvider"
             android:authorities="io.mo.glassmic.provider.pcm"
             android:exported="true"
+            android:forceQueryable="true"
             android:grantUriPermissions="true" />
 
         <!-- ============ 诊断包分享 FileProvider ============ -->

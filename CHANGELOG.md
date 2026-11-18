@@ -1,5 +1,13 @@
 # 更新日志
 
+## 1.5.4（versionCode 36）— 2026-11-18
+
+### 修复：Roblox 等应用看不到 GlassMic，静默退回真实麦克风
+
+- `RuntimeProvider` / `PcmStreamProvider` 声明 `android:forceQueryable="true"`。Android 11+ 的包可见性会按调用方过滤 Provider 解析，Roblox 这类既没有 `QUERY_ALL_PACKAGES` 也没有 `<queries>` 的应用查询时只得到 `NULL_CURSOR`，模块于是无提示地退回真实麦克风（游戏里表现为语音一直 idle）。系统对 force-queryable 的包不做可见性过滤，因此不再依赖 system_server 的可见性 Hook，也不需要把 System Framework 勾进 LSPosed 作用域。
+- 安全性不变：只是这两个 Provider 对任意调用方可见，返回内容仍由 `EffectiveSourceResolver` 按白名单与运行态判定，未授权的调用方依旧只得到 `REAL_MIC`。
+- 诊断探针（`Android/media/<包名>/glassmic_probe.txt`）保留，`provider` 字段可直接确认是否已恢复可达。
+
 ## 1.5.3（versionCode 35）— 2026-11-18
 
 ### 诊断：注入进程自证探针
